@@ -1,39 +1,28 @@
 # Architecture
 
-## Index preparation
+## Indexing (Local vs Hosted)
 
-```text
-Pinned dataset
-  -> source_text selection: first 40 unique cleaned rows with >=100 words
-  -> words: windows of up to 220, overlap 40
-  -> prepend job title
-  -> nomic-embed-text through Ollama
-  -> Chroma collection: jobs_m03_220_40
-```
+    vmal/jobs_dataset (pinned revision, 40 unique postings >= 100 words)
+      -> Local index:  220-word chunks, 40-word overlap -> nomic-embed-text (Ollama) -> jobs_m03_220_40 (89 chunks, 768-d)
+      -> Hosted index: 160-word chunks, 30-word overlap -> all-MiniLM-L6-v2 (CPU ONNX) -> jobs_hosted_minilm_160_30 (384-d)
 
-The recorded collection contains 89 chunks. The word limit applies to each source passage before the added title. Chunk count is determined by the selected texts, not fixed per job.
+Every chunk prepends `Job title: <title>`. Hosted mode uses 160-word chunks (~210 tokens) to fit within `all-MiniLM-L6-v2`'s 256-token limit and stores vectors in a separate Chroma collection. When deployed on Streamlit Community Cloud where `data/jobs.jsonl` is absent, `providers.ensure_demo_jsonl()` downloads the pinned Parquet slice once on cold start.
 
-Each record stores its text, embedding, job ID, chunk index, title, original dataset row, source URL and dataset revision. Document inputs use `search_document:`; query inputs use `search_query:`.
+## Retrieval and Evidence Grounding
 
-## Question answering
+    app.py (Hosted Groq or Local Ollama; Demo or Custom corpus)
+      -> Hybrid RRF retrieval (k=60): Dense vector search + Okapi BM25 -> top 3 chunks
+      -> evidence.py: split passages into numbered spans (E001..En, <=40 words, character offsets)
+      -> single LLM call -> JSON {"status", "answer", "evidence_ids"}
+      -> rag_evidence.py: validate schema, span IDs, and abstention consistency
+      -> render sanitized answer + exact yellow offset highlights
 
-```text
-Streamlit or command line
-  -> embed the question
-  -> query Chroma for three passages
-  -> construct messages containing instructions, passages and question
-  -> one llama3.2:3b generation call
-  -> parse answer and source_ids
-  -> validate fields, known source IDs and missing-information consistency
-  -> display answer and original passages
-```
+Empty retrieval results return a missing-information response without calling the model. When `status == "insufficient_evidence"` and `evidence_ids == []`, Python replaces the answer with a canonical message. Network timeouts, HTTP 429 rate limits, and malformed JSON return explicit `service_error` or `validation_failed` statuses.
 
-Top-k counts passages, not distinct jobs. The generator sees selected readable text, not the entire database or the retrieval vectors.
+## Custom Ingestion and Session Isolation
 
-An empty passage list returns an application-level missing-information response without a model call. With passages present, the model decides whether the evidence establishes an answer. Malformed outputs and service failures are separate statuses.
+`custom_ingestion.py` decodes HTML entities, normalizes whitespace, enforces length bounds (5?5,000 words), deduplicates via SHA-256 content hash, and stores optional URLs strictly as metadata without fetching them. Local custom jobs persist in `custom_jobs`; hosted mode creates a per-visitor collection `custom_sess_<session_id>`, keeping demo collections untouched and preventing cross-visitor leakage.
 
 ## Boundaries
 
-The final implementation does not ask the model to reproduce evidence quotations, run a second model reviewer, or retry generation. It checks source-ID membership, not semantic entailment. Neither a low vector distance nor a valid ID establishes factual correctness.
-
-The current index builder stages embeddings before writes and removes obsolete IDs after successful upserts. It is not a transactional, crash-safe index rebuild. Changing the embedding model or representation requires a compatible index; do not mix incompatible vectors.
+Validation verifies span-ID membership and exact character offsets rather than semantic entailment. Retrieved passages are treated as data, source HTML is escaped before rendering, and clickable Markdown links/images are stripped from answers. Hosted session collections are ephemeral across container restarts.

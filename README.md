@@ -1,99 +1,55 @@
 # Job Description RAG
 
-Ask questions about saved job descriptions and inspect the passages behind the answer.
+A plain-Python RAG application for fact-seeking questions over job descriptions, built without LangChain or LlamaIndex to isolate and measure retrieval vs. generation failures.
 
-This local Python application retrieves relevant passages from ChromaDB, sends them to a model running through Ollama, and displays the answer with source references in Streamlit.
+## Problem and Key Decisions
 
-## Screenshots
+Small local models frequently misquote passages, borrow facts from similar roles, or invent answers when details are missing. To control those failure modes:
+- Retrieval uses Reciprocal Rank Fusion (`k=60`) over ChromaDB dense embeddings and Okapi BM25 (`top_k=3`).
+- Instead of asking the LLM to copy quotes character-for-character, Python splits chunks into numbered spans (`E001..En`) with exact character offsets (`evidence.py`); the LLM returns only `status`, `answer`, and `evidence_ids`, and Python renders exact yellow highlights.
+- Hosted cloud deployment uses CPU ONNX `all-MiniLM-L6-v2` (`160`-word chunks in a separate index) plus Groq (`openai/gpt-oss-20b`), while preserving local Ollama execution (`nomic-embed-text` + `llama3.2:3b`, `220`-word chunks).
+- Custom pasted and `.txt` descriptions live in isolated collections (`custom_jobs` locally; per-visitor `custom_sess_<id>` in Hosted mode) and never alter the 40-posting demo corpus.
 
-[Answer and references](docs/screenshots/answer.png)
+## Evaluation Summary (`40` postings, `36` queries, `97` tests)
 
-[Inspecting the retrieved evidence](docs/screenshots/source-evidence.png)
-
-[When the descriptions do not provide an answer](docs/screenshots/missing-information.png)
-
-
-## Features
-
-- Prepare 40 historical descriptions from a pinned dataset revision.
-- Index overlapping passages with job IDs, titles and source metadata.
-- Retrieve relevant passages using `nomic-embed-text`.
-- Generate concise answers with `llama3.2:3b`, or acknowledge missing information.
-- Inspect source passages in Streamlit and evaluate saved answers separately from retrieval.
-
-No LangChain, LlamaIndex, fine-tuning or hosted inference API is used.
-
-## Demo data
-
-The demo uses 40 historical job descriptions selected from the
-[vmal/jobs_dataset](https://huggingface.co/datasets/vmal/jobs_dataset)
-dataset on Hugging Face. The preparation script downloads a pinned revision
-and selects the first 40 unique cleaned descriptions containing at least
-100 words.
-
-See [data and provenance](docs/DATA.md) for the revision, selection process
-and reuse information.
-
-The current interface searches this prepared collection. It does not
-provide document upload or editing.
-
-## Run locally on Windows
-
-Tested during development on Windows 11 with Python 3.12.10 and 16 GB RAM. Response time depends on available resources. Install and start [Ollama for Windows](https://docs.ollama.com/windows) first.
-
-From the repository folder, use Command Prompt:
-
-```bat
-python -m venv .venv
-.venv\Scripts\activate
-python -m pip install -r requirements-lock.txt
-ollama pull llama3.2:3b
-ollama pull nomic-embed-text
-python prepare_data.py
-python build_index.py
-python -m streamlit run app.py --server.address localhost --browser.gatherUsageStats false
-```
-
-Initial package, model and dataset downloads require internet access. Question answering uses the local index and local models. The application opens in your browser; this is not public internet hosting.
-
-## How it works
-
-```text
-Descriptions -> clean text -> overlapping chunks -> embeddings -> Chroma
-Question -> query embedding -> top-3 passages -> local LLM
-         -> response/source-ID checks -> answer and inspectable passages
-```
-
-The model returns an answer and passage IDs. Python checks the response format and verifies that referenced IDs were supplied. It does not certify that every reference supports the answer's meaning.
-
-The application-specific Python code handles preparation, chunking, retrieval, prompt construction, response checks and display. Embedding and generation use pretrained models; ChromaDB and Streamlit provide storage/search and the interface.
-
-## Evaluation
-
-| Check | Answer review | Missing-information handling |
+| Stage | Measured Result | Details |
 | --- | --- | --- |
-| 15 development questions, replayed with saved retrieval contexts | 10 correct, 1 incomplete, 1 incorrect among 12 answerable questions | 3 appropriate responses out of 3 |
-| 6 fresh questions, end-to-end retrieval and generation | 3 complete, 1 incomplete among 4 answerable questions | 2 appropriate responses out of 2 |
+| Retrieval (`retrieval_v2`, `nomic 220/40`) | Dev MRR@10: Dense `0.950` / BM25 `0.938` / Hybrid `0.950`<br>Held-out MRR@10: Dense `0.833` / BM25 `0.950` / Hybrid `0.900` (`1.00` R@3) | [docs/EVALUATION.md](docs/EVALUATION.md) |
+| End-to-End Answers (`36` queries) | Local `3B`: `23/30` answerable, `6/6` abstentions<br>Hosted `20B`: `25/30` answerable (`25/27` given context), `6/6` post-fix abstentions, `0` hallucinations | [docs/EVALUATION.md](docs/EVALUATION.md) |
 
-The fresh questions used existing collection documents and were fixed before their first run. These are small, single-run checks, not a general accuracy benchmark. Extra non-supporting references occurred in both sets. The active backend also passed 24 deterministic application tests on the development machine.
+Because the demo corpus contains 40 historical Google postings with `Job title:` chunk prefixes, coarse retrieval recall is high (`0.95?1.00`) while real trade-offs show up in ranking order (`MRR@10`), chunk-boundary splits (`Q09`), scraped UI header noise (`Q08`), and 3B vs. 20B completeness (`Q03`, `Q07`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DATA.md](docs/DATA.md).
 
-See [evaluation details](docs/EVALUATION.md) for definitions, per-question reviews and reproduction commands.
+## Screenshots (earlier baseline UI)
 
-## Current scope
+The current `app.py` extends this layout with yellow span highlights, a Local/Hosted mode switch, and sidebar custom ingestion.
 
-The application answers questions over a small historical collection. It does not check whether vacancies are still open.
+[Answer and references](docs/screenshots/answer.png) | [Inspecting retrieved evidence](docs/screenshots/source-evidence.png) | [Missing information handling](docs/screenshots/missing-information.png)
 
-Observed errors include incomplete answers, selecting the wrong qualification, and adding a source reference that does not support the answer. The evaluation notes show specific cases.
+## Run Locally (Windows PowerShell)
 
-## Project files
+    python -m venv .venv
+    .\.venv\Scripts\Activate.ps1
+    python -m pip install -r requirements.txt
+    ollama pull nomic-embed-text
+    ollama pull llama3.2:3b
+    python prepare_data.py
+    python build_index.py
+    python -m unittest discover -s tests -v
+    # Optional for Hosted mode locally: $env:GROQ_API_KEY = "your_key"
+    python -m streamlit run app.py --server.address localhost --browser.gatherUsageStats false
 
-- `prepare_data.py`: download, selection, cleaning and provenance.
-- `build_index.py`: chunking, embedding and index synchronization.
-- `rag.py`: retrieval, generation and response validation.
-- `app.py`: local interface.
-- `run_evaluation.py`: evaluation outputs and run metadata.
-- `prepare_reference_questions.py`: reconstruct local question sheets from pinned descriptions.
-- `tests/`: deterministic application tests.
-- `docs/`: architecture, data provenance and evaluation review.
+## Deploy on Streamlit Community Cloud
 
-Downloaded descriptions, embeddings, local environments, raw diagnostic logs and development backups are excluded from version control.
+1. Deploy `app.py` from GitHub (`requirements.txt` uses CPU-only dependencies).
+2. Add `GROQ_API_KEY = "your_key"` under **App Settings -> Secrets**.
+3. On first startup, `app.py` fetches the pinned 40-posting Parquet slice (`vmal/jobs_dataset`) and builds the CPU ONNX `all-MiniLM-L6-v2` index automatically.
+
+## Files
+
+- `app.py`: Streamlit interface (Hosted Groq + Local Ollama + Custom ingestion).
+- `providers.py`: Groq API adapter, ONNX MiniLM embedder, Hybrid RRF retrieval, and cold-start data prep.
+- `custom_ingestion.py`: custom text/`.txt` validation, chunking, and session isolation.
+- `rag_evidence.py`, `evidence.py`: `evidence-status-v2` validation, span splitting, and highlight rendering.
+- `rag.py`, `prepare_data.py`, `build_index.py`: baseline indexing and dense retrieval.
+- `retrieval_eval.py`: BM25, `Recall@3`/`Recall@5`/`MRR@10`, and RRF evaluation CLI.
+- `tests/`: `97` offline unit tests (`test_simple_generation.py`, `test_evidence.py`, `test_evidence_status.py`, `test_retrieval_metrics.py`, `test_custom_ingestion_and_providers.py`).
