@@ -1,5 +1,7 @@
 # Job Description RAG
 
+**Live Demo:** [bhanu613-job-description-rag-app-5zz25i.streamlit.app](https://bhanu613-job-description-rag-app-5zz25i.streamlit.app/)
+
 A plain-Python RAG application for fact-seeking questions over job descriptions, built without LangChain or LlamaIndex to isolate and measure retrieval vs. generation failures.
 
 ## Problem and Key Decisions
