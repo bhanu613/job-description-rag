@@ -19,13 +19,11 @@ Small local models frequently misquote passages, borrow facts from similar roles
 | Retrieval (`retrieval_v2`, `nomic 220/40`) | Dev MRR@10: Dense `0.950` / BM25 `0.938` / Hybrid `0.950`<br>Held-out MRR@10: Dense `0.833` / BM25 `0.950` / Hybrid `0.900` (`1.00` R@3) | [docs/EVALUATION.md](docs/EVALUATION.md) |
 | End-to-End Answers (`36` queries) | Local `3B`: `23/30` answerable, `6/6` abstentions<br>Hosted `20B`: `25/30` answerable (`25/27` given context), `6/6` post-fix abstentions, `0` hallucinations | [docs/EVALUATION.md](docs/EVALUATION.md) |
 
-Because the demo corpus contains 40 historical Google postings with `Job title:` chunk prefixes, coarse retrieval recall is high (`0.95?1.00`) while real trade-offs show up in ranking order (`MRR@10`), chunk-boundary splits (`Q09`), scraped UI header noise (`Q08`), and 3B vs. 20B completeness (`Q03`, `Q07`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DATA.md](docs/DATA.md).
+Because the demo corpus contains 40 historical Google postings with `Job title:` chunk prefixes, coarse retrieval recall is high (`0.95-1.00`) while real trade-offs show up in ranking order (`MRR@10`), chunk-boundary splits (`Q09`), scraped UI header noise (`Q08`), and 3B vs. 20B completeness (`Q03`, `Q07`). See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/DATA.md](docs/DATA.md).
 
-## Screenshots (earlier baseline UI)
+## Screenshots
 
-The current `app.py` extends this layout with yellow span highlights, a Local/Hosted mode switch, and sidebar custom ingestion.
-
-[Answer and references](docs/screenshots/answer.png) | [Inspecting retrieved evidence](docs/screenshots/source-evidence.png) | [Missing information handling](docs/screenshots/missing-information.png)
+[Demo answer and yellow highlights](docs/screenshots/answer.png) | [Isolated custom job ingestion](docs/screenshots/custom-ingestion.png) | [Missing-information abstention](docs/screenshots/missing-information.png)
 
 ## Run Locally (Windows PowerShell)
 
